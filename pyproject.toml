@@ -1,0 +1,16 @@
+[project]
+name = "paper-ingest"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "llama-index>=0.12.42",
+    "llama-index-llms-openai-like>=0.4.0",
+    "marker-pdf>=1.7.5",
+    "pathvalidate>=3.3.1",
+    "weasyprint>=65.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=6.30.1",
+]
