@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 import os
 import shutil
 from pathlib import Path
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 class Settings(BaseSettings, cli_parse_args=True):
     paper_uri: CliPositionalArg[str] = Field(description="URL or filename of the paper to ingest")
-    output_dir: Optional[str] = Field(description="Directory to write the output files to", default="/home/ushakov/ObsidianVault/papers", alias='out')
+    output_dir: Optional[str] = Field(description="Directory to write the output files to", default="/home/ushakov/ObsidianVault/papers/ingest", alias='out')
 
 
 def convert_pdf(filepath: str):
@@ -79,24 +80,33 @@ def suggest_filename(summary: str):
     return response.text
 
 
-def create_output_dir(output_dir: Path) -> Path:
+def create_output_dir(output_dir: Path, paper_fname: str) -> Path:
+    existing_names = [d.name for d in output_dir.iterdir()]
+    todays_prefix = datetime.now().strftime("%Y-%m-%d")
     add_num = 1
-    current_dir = output_dir
     while True:
-        try:
-            current_dir.mkdir(parents=True, exist_ok=False)
-            return current_dir
-        except FileExistsError:
-            current_dir = output_dir.parent / (output_dir.name + f"_{add_num}")
+        test_prefix = f"{todays_prefix}-{add_num}"
+        if any(name.startswith(test_prefix) for name in existing_names):
             add_num += 1
+        else:
+            break
+    output_dir = output_dir / f"{test_prefix} {paper_fname}"
+    output_dir.mkdir(parents=True, exist_ok=False)
+    return output_dir
 
 def main(settings: Settings):
-    if Path(settings.paper_uri).exists():
-        input_fname = settings.paper_uri
+    if settings.paper_uri.startswith("https://arxiv.org/abs/"):
+        # I paste in the wrong link way too often
+        paper_uri = settings.paper_uri.replace("https://arxiv.org/abs/", "https://arxiv.org/pdf/")
+    else:
+        paper_uri = settings.paper_uri
+
+    if Path(paper_uri).exists():
+        input_fname = paper_uri
         move_to_output_dir = False
     else:
         import requests
-        response = requests.get(settings.paper_uri)
+        response = requests.get(paper_uri)
         response.raise_for_status()
 
         # Guess file extension from MIME type (defaults to ".pdf" if unknown)
@@ -122,9 +132,8 @@ def main(settings: Settings):
         output_dir = Path.cwd()
     else:
         output_dir = Path(settings.output_dir)
-    output_dir = output_dir / paper_fname
-    logger.info(f"Creating output directory: {output_dir}")
-    output_dir = create_output_dir(output_dir)
+    output_dir = create_output_dir(output_dir, paper_fname)
+    logger.info(f"Created output directory: {output_dir}")
 
     with open(output_dir / "full-text.md", "w") as f:
         f.write(text)
@@ -133,8 +142,8 @@ def main(settings: Settings):
         shutil.move(input_fname, output_dir / Path(input_fname).name)
 
     with open(output_dir / (paper_fname + ".md"), "w") as f:
-        if settings.paper_uri.startswith("http"):
-            f.write(f"---\nurl: {settings.paper_uri}\n---\n\n")
+        if paper_uri.startswith("http"):
+            f.write(f"---\nurl: {paper_uri}\n---\n\n")
         f.write(summary)
 
     for fname, image in images.items():
