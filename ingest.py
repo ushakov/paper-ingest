@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime
 import os
 import shutil
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 class Settings(BaseSettings, cli_parse_args=True):
     paper_uri: CliPositionalArg[str] = Field(description="URL or filename of the paper to ingest")
     output_dir: Optional[str] = Field(description="Directory to write the output files to", default="/home/ushakov/ObsidianVault/papers/ingest", alias='out')
+    lang: str = Field(default="", description="Language of the output, default is English")
 
 
 def convert_pdf(filepath: str):
@@ -50,13 +52,15 @@ Read this paper and write concise summary:
 - in the third one, list all relevant numbers, models used etc
 - in the fourth one, provide some actual examples if you can
 
-The output should be in markdown format. Include the most relevant images.
+The output should be in markdown format. {output_language}Include the most relevant images.
+
 """
 
 
-def create_summary(paper: str):
+def create_summary(paper: str, settings: Settings):
     llm = OpenAILike(model="google/gemini-2.5-pro", api_base="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
-    response = llm.complete(SUMMARY_PROMPT.format(text=paper))
+    lang = f"Write output in {settings.lang}. " if settings.lang else ""
+    response = llm.complete(SUMMARY_PROMPT.format(text=paper, output_language=lang))
     return response.text
 
 
@@ -74,13 +78,29 @@ The filename should be a valid filename for a file system, no "/" or ":" symbols
 Output the filename only, no other text.
 """
 
+splitter_re = re.compile(r"[\s_-]+")
+
+def make_fname_not_too_long(fname: str) -> str:
+    if len(fname) > 100:
+        parts = splitter_re.split(fname)
+        len = 0
+        fname = ""
+        for part in parts:
+            len += len(part) + 1
+            if len > 100:
+                break
+            fname += part + " "
+        return fname.strip()
+    return fname
+
 def suggest_filename(summary: str):
-    llm = OpenAILike(model="google/gemini-2.5-flash", api_base="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
+    llm = OpenAILike(model="google/gemini-2.5-flash-lite", api_base="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
     response = llm.complete(PLACEMENT_PROMPT.format(summary=summary))
     return response.text
 
 
 def create_output_dir(output_dir: Path, paper_fname: str) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
     existing_names = [d.name for d in output_dir.iterdir()]
     todays_prefix = datetime.now().strftime("%Y-%m-%d")
     add_num = 1
@@ -122,7 +142,7 @@ def main(settings: Settings):
     text, images = convert_pdf(input_fname)
 
     logger.info(f"Creating summary")
-    summary = create_summary(text)
+    summary = create_summary(text, settings)
 
     logger.info(f"Suggesting filename")
     paper_fname = suggest_filename(summary)
