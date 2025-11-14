@@ -52,15 +52,17 @@ Read this paper and write concise summary:
 - in the third one, list all relevant numbers, models used etc
 - in the fourth one, provide some actual examples if you can
 
-The output should be in markdown format. {output_language}Include the most relevant images.
+The output should be in markdown format. {output_language}Include the most relevant images (reference them exactly as they are in the paper).
 
 """
+
+def make_language_clause(lang: str):
+    return f"Write output in {lang}. " if lang else ""
 
 
 def create_summary(paper: str, settings: Settings):
     llm = OpenAILike(model="google/gemini-2.5-pro", api_base="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
-    lang = f"Write output in {settings.lang}. " if settings.lang else ""
-    response = llm.complete(SUMMARY_PROMPT.format(text=paper, output_language=lang))
+    response = llm.complete(SUMMARY_PROMPT.format(text=paper, output_language=make_language_clause(settings.lang)))
     return response.text
 
 
@@ -74,6 +76,7 @@ You are an world-class archivist. You are given a summary of a paper:
 Suggest a filename to store the paper.
 The filename should be a short, descriptive name that captures the main idea of the paper, it should be based on the title of the paper.
 The filename should be a valid filename for a file system, no "/" or ":" symbols, no punctuation, no extension. Spaces are allowed.
+{output_language}
 
 Output the filename only, no other text.
 """
@@ -95,7 +98,7 @@ def make_fname_not_too_long(fname: str) -> str:
 
 def suggest_filename(summary: str):
     llm = OpenAILike(model="google/gemini-2.5-flash-lite", api_base="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
-    response = llm.complete(PLACEMENT_PROMPT.format(summary=summary))
+    response = llm.complete(PLACEMENT_PROMPT.format(summary=summary, output_language=make_language_clause(settings.lang)))
     return response.text
 
 
